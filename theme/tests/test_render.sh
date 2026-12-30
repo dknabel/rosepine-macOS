@@ -6,6 +6,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 has() { grep -qF -- "$2" "$1" || { echo "missing '$2' in $1" >&2; exit 1; }; }
 render_colors_sh "$tmp/c.sh"; has "$tmp/c.sh" "export RP_IRIS=0xff907aa9"
+has "$tmp/c.sh" "export RP_ON_ACCENT=0xff191724"
+has "$tmp/c.sh" "export RP_MARK_TEXT=0xff8f5709"
 render_tmux "$tmp/t.conf"; has "$tmp/t.conf" "#faf4ed"
 printf '[character]\nsuccess_symbol = "x"\n' > "$tmp/base.toml"
 render_starship "$tmp/s.toml" "$tmp/base.toml"

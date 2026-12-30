@@ -78,11 +78,11 @@ while IFS=$'\t' read -r kind a b; do
   name="cheatsheet.$i"
   if [ "$kind" = H ]; then
     sketchybar --add item "$name" popup."$item" \
-      --set "$name" icon="$a mode" icon.color="${RP_GOLD:-0xfff6c177}" label.drawing=off 2>/dev/null
+      --set "$name" icon="$a mode" icon.color="${RP_MARK_TEXT:-0xfff6c177}" label.drawing=off 2>/dev/null
   else
     printf -v keys '%-22s' "$a"
     sketchybar --add item "$name" popup."$item" \
-      --set "$name" icon="$keys" icon.color="${RP_IRIS:-0xffc4a7e7}" label="$b" \
+      --set "$name" icon="$keys" icon.color="${RP_ACCENT_TEXT:-0xffc4a7e7}" label="$b" \
         label.color="${RP_TEXT:-0xffe0def4}" 2>/dev/null
   fi
 done <<< "$rows"

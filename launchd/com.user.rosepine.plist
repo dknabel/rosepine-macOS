@@ -6,9 +6,8 @@
   <string>com.user.rosepine</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/bash</string>
-    <string>-c</string>
-    <string>"__HOME__/.local/bin/rosepine-switch" tick</string>
+    <string>__HOME__/.local/bin/rosepine-switch</string>
+    <string>tick</string>
   </array>
   <key>RunAtLoad</key>
   <true/>

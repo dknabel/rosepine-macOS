@@ -4,6 +4,8 @@
 # Prints "<sunrise> <sunset>" as local minutes after midnight (NOAA approximation).
 # Fails (polar day/night, bad input) so callers can fall back to fixed hours.
 solar_times() {
+  local coordinate='^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+  [[ $1 =~ $coordinate && $2 =~ $coordinate ]] || return 1
   awk -v lat="$1" -v lon="$2" -v doy="$3" -v tz="$4" 'BEGIN {
     pi = 3.14159265358979; rad = pi / 180
     if (lat == "" || lon == "" || lat < -90 || lat > 90 || lon < -180 || lon > 180) exit 1

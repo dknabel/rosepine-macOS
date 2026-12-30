@@ -1,36 +1,43 @@
 #!/usr/bin/env bash
 . "${0%/*}/env.sh"
-# Update one workspace item (NAME=workspace.N). Never prints errors to the bar.
 . "$HOME/.local/state/rose-pine/colors.sh" 2>/dev/null || true
 . "${0%/*}/app_icon.sh"
 
-sid="${NAME##*.}"
 focused="${FOCUSED_WORKSPACE:-}"
 if [ -z "$focused" ]; then
-  focused="$(aerospace list-workspaces --focused 2>/dev/null | head -n1)"
+  focused="$(aerospace list-workspaces --focused 2>/dev/null)" || exit 0
 fi
-
-icons=""
-wins="$(aerospace list-windows --workspace "$sid" --format '%{app-name}' 2>/dev/null)"
-count=0
-[ -z "$wins" ] || count="$(printf '%s\n' "$wins" | wc -l | tr -d ' ')"
-while IFS= read -r app; do
+# A failed query should leave the previous display intact.
+wins="$(aerospace list-windows --all --format '%{workspace}%{tab}%{app-name}' 2>/dev/null)" || exit 0
+# Indexed arrays support the system Bash 3.2. Slot 11 is the scratchpad.
+counts=() icons=() shown=() icon=""
+while IFS=$'\t' read -r sid app; do
+  case "$sid" in [1-9]|10) idx="$sid" ;; S) idx=11 ;; *) continue ;; esac
   [ -n "$app" ] || continue
-  icons="$icons$(app_icon "$app")"
-done <<WIN
-$(printf '%s\n' "$wins" | sort -u)
-WIN
-# The pill number gains a window count once the workspace holds more than one window.
-tag="$sid"; [ "$count" -le 1 ] || tag="${sid}·${count}"
+  counts[idx]=$((counts[idx] + 1))
+  (( shown[idx] < 3 )) || continue
+  app_icon "$app"
+  case "${icons[idx]}" in *"$icon"*) continue ;; esac
+  icons[idx]+="$icon"
+  shown[idx]=$((shown[idx] + 1))
+done <<< "$wins"
 
-if [ "$sid" = "$focused" ]; then
-  [ -n "$icons" ] || icons=" "
-  sketchybar --set "$NAME" drawing=on background.drawing=on ${RP_IRIS:+background.color=$RP_IRIS} \
-    ${RP_BASE:+icon.color=$RP_BASE} icon="$tag" label="$icons" 2>/dev/null
-elif [ -n "$icons" ]; then
-  sketchybar --set "$NAME" drawing=on background.drawing=on ${RP_OVERLAY:+background.color=$RP_OVERLAY} \
-    ${RP_TEXT:+icon.color=$RP_TEXT} icon="$tag" label="$icons" 2>/dev/null
-else
-  sketchybar --set "$NAME" drawing=off 2>/dev/null
-fi
+args=()
+for sid in 1 2 3 4 5 6 7 8 9 10 S; do
+  idx="${sid/S/11}"
+  args+=(--set "workspace.$sid")
+  if [ "$sid" = "$focused" ]; then
+    bg="$RP_IRIS"; fg="${RP_ON_ACCENT:-0xff191724}"
+  elif (( counts[idx] )); then
+    bg="$RP_OVERLAY"; fg="$RP_TEXT"
+  else
+    args+=(drawing=off)
+    continue
+  fi
+  tag="$sid"
+  if (( counts[idx] > 1 )); then tag="${sid}·${counts[idx]}"; fi
+  args+=(drawing=on "icon=$tag" "label=${icons[idx]:- }" ${bg:+background.color=$bg}
+         ${fg:+icon.color=$fg} ${fg:+label.color=$fg})
+done
+sketchybar "${args[@]}" 2>/dev/null
 exit 0

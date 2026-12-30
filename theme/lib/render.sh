@@ -12,11 +12,10 @@ mode_for_hour() {
 
 render_colors_sh() {
   local n
-  { for n in $RP_NAMES; do echo "export RP_$n=0xff$(_rp_val "$n")"; done; } > "$1"
+  { for n in $RP_NAMES ON_ACCENT DIM_TEXT MARK_TEXT ACCENT_TEXT HILITE_TEXT; do echo "export RP_$n=0xff$(_rp_val "$n")"; done; } > "$1"
 }
 
 render_tmux() {
-  local c
   c() { printf '#%s' "$(_rp_val "$1")"; }
   {
     echo "set -g status-style \"bg=$(c BASE),fg=$(c TEXT)\""
@@ -57,7 +56,6 @@ _rp_mix() {
 
 # Sourced by zsh: fzf picks its palette from FZF_DEFAULT_OPTS.
 render_fzf() {
-  local c
   c() { printf '#%s' "$(_rp_val "$1")"; }
   {
     printf 'export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS_BASE:-} '
@@ -69,7 +67,6 @@ render_fzf() {
 
 # lazygit reads this as an extra config file (LG_CONFIG_FILE).
 render_lazygit() {
-  local c
   c() { printf "'#%s'" "$(_rp_val "$1")"; }
   {
     echo "gui:"
@@ -120,6 +117,8 @@ render_startpage() {
   {
     echo ":root {"
     for n in $RP_NAMES; do echo "  --$(_rp_lower "$n"): #$(_rp_val "$n");"; done
+    echo "  --dim-text: #$RP_DIM_TEXT;"
+    echo "  --mark-text: #$RP_MARK_TEXT;"
     echo "  color-scheme: $([ "$light" = true ] && echo light || echo dark);"
     echo "}"
   } > "$1"

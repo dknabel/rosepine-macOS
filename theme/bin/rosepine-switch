@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rosepine-switch [auto|tick|main|dawn|toggle|status|location <lat> <lon>|lock <dark|light|auto>]
+# rosepine-switch [auto|tick|main|dawn|toggle|refresh|status [--verbose]|doctor|location <lat> <lon>|lock <dark|light|auto>]
 set -euo pipefail
 
 src="${BASH_SOURCE[0]}"
@@ -14,7 +14,23 @@ root="$(cd "$(dirname "$src")/.." && pwd)"
 . "$root/lib/solar.sh"
 
 state="${ROSEPINE_STATE_DIR:-$HOME/.local/state/rose-pine}"
-usage() { echo "usage: rosepine-switch [auto|tick|main|dawn|toggle|status|location <lat> <lon>|lock <dark|light|auto>]" >&2; exit 2; }
+usage() { echo "usage: rosepine-switch [auto|tick|main|dawn|toggle|refresh|status [--verbose]|doctor|location <lat> <lon>|lock <dark|light|auto>]" >&2; exit 2; }
+
+mode="${1:-auto}"
+mkdir -p "$state"
+# macOS lockf locks the open file description. Keep its inode and hold fd 9
+# through publication and reloads. The kernel releases it on process exit.
+exec 9>>"$state/.switch.lock"
+/usr/bin/lockf -t 30 9 || { echo "Theme switch busy" >&2; exit 1; }
+
+outputs=(colors.sh tmux.conf starship.toml fzf.sh lazygit.yml delta.gitconfig startpage.css startpage-main.css startpage-dawn.css mode)
+checksums() { (cd "$state" && /usr/bin/cksum "${outputs[@]}"); }
+healthy() {
+  local actual
+  [ -s "$state/checksums" ] || return 1
+  actual="$(checksums 2>/dev/null)" || return 1
+  [ "$actual" = "$(cat "$state/checksums")" ]
+}
 
 # A lock (set by ./bootstrap.sh --dark/--light) fixes one mode; no lock file means automatic.
 lock_file="${ROSEPINE_LOCK_FILE:-$HOME/.config/rose-pine/lock}"
@@ -45,8 +61,6 @@ set_pin() { # set_pin <mode>: pin unless it matches the automatic mode
   if [ "$1" = "$auto" ]; then rm -f "$pin"; else printf '%s %s\n' "$1" "$auto" > "$pin"; fi
 }
 
-mode="${1:-auto}"
-mkdir -p "$state"
 case "$mode" in
   auto|main|dawn|toggle)
     if [ -n "$locked" ]; then
@@ -58,6 +72,7 @@ case "$mode" in
   auto) rm -f "$pin"; mode="$(auto_mode)" ;;
   lock)
     [ $# -eq 2 ] || usage
+    case "$2" in dark|light|auto) ;; *) usage ;; esac
     mkdir -p "$(dirname "$lock_file")"
     rm -f "$pin"
     case "$2" in
@@ -66,19 +81,32 @@ case "$mode" in
       auto) rm -f "$lock_file"; mode="$(auto_mode)" ;;
       *) usage ;;
     esac ;;
+  refresh) mode="$(effective_mode)" ;;
   tick)
     mode="$(effective_mode)"
-    if [ "$mode" = "$(current_mode)" ] && [ -s "$state/colors.sh" ] && [ -s "$state/starship.toml" ] && [ -s "$state/tmux.conf" ] && [ -s "$state/startpage.css" ]; then
+    if [ "$mode" = "$(current_mode)" ] && healthy; then
       exit 0
     fi ;;
   main|dawn) set_pin "$mode" ;;
   toggle)
     if [ "$(current_mode)" = dawn ]; then mode=main; else mode=dawn; fi
     set_pin "$mode" ;;
+  verify|doctor)
+    . "$root/lib/doctor.sh"
+    kind=full
+    if [ -f "$state/install-kind" ]; then read -r kind < "$state/install-kind"; fi
+    diagnose "$kind"
+    exit 0 ;;
   status)
     p=""; [ -f "$pin" ] && p=" (pinned)"
     [ -z "$locked" ] || p=" (locked)"
-    echo "$(current_mode)$p"; exit 0 ;;
+    echo "$(current_mode)$p"
+    if [ "${2:-}" = --verbose ]; then
+      echo "Automatic mode now: $(auto_mode)"
+      echo "State directory: $state"
+      if healthy; then echo "Generated files OK"; else echo "Run rosepine-switch refresh"; fi
+    fi
+    exit 0 ;;
   location)
     [ $# -eq 3 ] || usage
     solar_times "$2" "$3" 172 0 >/dev/null || { echo "invalid or polar location: $2 $3" >&2; exit 2; }
@@ -88,6 +116,7 @@ case "$mode" in
   *) usage ;;
 esac
 
+# shellcheck disable=SC1090
 . "$root/palettes/$mode.sh"
 
 # Starship base (override with ROSEPINE_STARSHIP_BASE, mainly for tests).
@@ -103,14 +132,22 @@ atomic() { # atomic <renderer> <file> [extra args]
   "$fn" "$tmp" "$@"
   mv -f "$tmp" "$state/$name"
 }
-atomic render_colors_sh colors.sh
-atomic render_tmux tmux.conf
-atomic render_starship starship.toml "$base"
-atomic render_fzf fzf.sh
-atomic render_lazygit lazygit.yml
-atomic render_delta delta.gitconfig
-atomic render_startpage startpage.css
-printf '%s\n' "$mode" > "$state/.mode.$$" && mv -f "$state/.mode.$$" "$state/mode"
+for file in "${outputs[@]}"; do
+  case "$file" in
+    colors.sh) atomic render_colors_sh "$file" ;;
+    starship.toml) atomic render_starship "$file" "$base" ;;
+    startpage-*.css)
+      # Keep forced start-page themes independent of the active palette.
+      ( palette="${file#startpage-}"
+        # shellcheck disable=SC1090
+        . "$root/palettes/${palette%.css}.sh"
+        atomic render_startpage "$file" ) ;;
+    mode) printf '%s\n' "$mode" > "$state/.mode.$$"; mv -f "$state/.mode.$$" "$state/mode" ;;
+    *) atomic "render_${file%%.*}" "$file" ;;
+  esac
+done
+checksums > "$state/.checksums.$$"
+mv -f "$state/.checksums.$$" "$state/checksums"
 [ "${ROSEPINE_DRY_RUN:-}" = 1 ] && exit 0
 
 # Reloads: best effort, never affect exit status.
@@ -131,6 +168,7 @@ osascript -e "tell application \"System Events\" to tell appearance preferences 
   >/dev/null 2>&1 &
 os_pid=$!
 (
+  exec 9>&-
   sleep "${ROSEPINE_OSASCRIPT_TIMEOUT:-10}"
   kill "$os_pid" 2>/dev/null
 ) >/dev/null 2>&1 &

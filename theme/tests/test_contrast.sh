@@ -29,6 +29,8 @@ PAIRS = [
     ("DIM_TEXT", "BASE", 4.5), ("ACCENT_TEXT", "BASE", 4.5),
     ("HILITE_TEXT", "BASE", 4.5), ("PROMPT_OK", "BASE", 4.5),
     ("MARK_TEXT", "OVERLAY", 4.5),
+    ("MARK_TEXT", "SURFACE", 4.5), ("MARK_TEXT", "BASE", 4.5),
+    ("DIM_TEXT", "SURFACE", 4.5),
     ("ON_ACCENT", "IRIS", 4.5), ("ON_ACCENT", "FOAM", 4.5), ("ON_ACCENT", "LOVE", 4.0),
 ]
 

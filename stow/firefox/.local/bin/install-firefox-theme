@@ -1,10 +1,71 @@
 #!/usr/bin/env bash
-# Link the Rose Pine chrome/ and user.js into a Firefox profile (default: the install's default).
+# Link individual files so unrelated profile customizations survive.
 set -euo pipefail
 src="$HOME/.config/firefox-theme"
 base="$HOME/Library/Application Support/Firefox"
-profile="${1:-$base/$(awk -F= '/^\[Install/{i=1} i&&/^Default=/{print $2; exit}' "$base/profiles.ini")}"
-[ -d "$profile" ] || { echo "profile not found: $profile" >&2; exit 1; }
-ln -sfn "$src/chrome" "$profile/chrome"
-ln -sf "$src/user.js" "$profile/user.js"
-echo "linked into $profile; restart Firefox"
+profile=""
+record=false backup=false dry=false uninstall=false
+for arg in "$@"; do
+  case "$arg" in
+    --record) record=true ;;
+    --backup) backup=true ;;
+    --dry-run) dry=true ;;
+    --uninstall) uninstall=true ;;
+    -*) echo "Unknown option $arg" >&2; exit 2 ;;
+    *) [ -z "$profile" ] || exit 2; profile="$arg" ;;
+  esac
+done
+if [ -z "$profile" ]; then
+  rel="$(awk '/^\[/ {install=($0 ~ /^\[Install/)}
+    install && /^Default=/ {sub(/^Default=/,""); sub(/\r$/,""); print; exit}' "$base/profiles.ini")"
+  case "$rel" in
+    Profiles/?*) profile="$base/$rel" ;;
+    *) echo 'No default Firefox profile found. Supply a profile directory.' >&2; exit 1 ;;
+  esac
+  case "$rel/" in *'/../'*) exit 1 ;; esac
+fi
+[ -d "$profile" ] || { echo "Profile not found: $profile" >&2; exit 1; }
+cd "$profile"
+saved=.rosepine-backup
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+owned() { [ -L "$1" ] && [ "$(readlink "$1")" = "$src/$1" ]; }
+fail() { echo "$*" >&2; exit 1; }
+files=(user.js chrome/colors.css chrome/userChrome.css chrome/userContent.css)
+# Recognize the single directory symlink made by older installations.
+if owned chrome; then
+  files=(user.js chrome)
+elif [ -L chrome ] || { exists chrome && [ ! -d chrome ]; }; then
+  fail "Refusing to follow foreign chrome path in $profile"
+fi
+[ ! -L "$saved" ] && [ ! -L "$saved/chrome" ] || fail "Unsafe backup path"
+# Check every destination before writing anything.
+for file in "${files[@]}"; do
+  if ! $uninstall && ! $dry; then
+    [ -e "$src/$file" ] || fail "Missing source $src/$file"
+  fi
+  if $uninstall || owned "$file" || ! exists "$file"; then continue; fi
+  $backup || fail "Conflict at $profile/$file. Use --backup to save existing files."
+  ! exists "$saved/$file" || fail "Backup already exists for $file"
+done
+if $dry; then echo "Firefox preflight passed for $profile"; exit 0; fi
+for file in "${files[@]}"; do
+  if $uninstall; then
+    if owned "$file"; then
+      rm "$file"
+      if exists "$saved/$file"; then mv "$saved/$file" "$file"; fi
+    fi
+  elif ! owned "$file"; then
+    if exists "$file"; then
+      mkdir -p "$(dirname "$saved/$file")"
+      mv "$file" "$saved/$file"
+    fi
+    mkdir -p "$(dirname "$file")"
+    ln -s "$src/$file" "$file"
+  fi
+done
+if $record; then
+  state="$HOME/.local/state/rose-pine"
+  mkdir -p "$state"
+  pwd -P > "$state/firefox-profile"
+fi
+echo "Updated $profile. Restart Firefox."

@@ -25,6 +25,7 @@ export RP_BASE=0xff000001 RP_SURFACE=0xff000002 RP_OVERLAY=0xff000003
 export RP_MUTED=0xff000004 RP_SUBTLE=0xff000005 RP_TEXT=0xff000006
 export RP_LOVE=0xff000007 RP_GOLD=0xff000008 RP_ROSE=0xff000009
 export RP_PINE=0xff00000a RP_FOAM=0xff00000b RP_IRIS=0xff00000c
+export RP_ON_ACCENT=0xff00000d RP_MARK_TEXT=0xff00000e
 C
 
 # Build a PATH holding only core tools plus the stubs for scenario $1.
@@ -33,17 +34,19 @@ C
 build_bin() {
   local mode="$1" bin="$tmp/bin.$1" t
   rm -rf "$bin"; mkdir -p "$bin"
-  for t in env bash sed grep awk cut tr head tail cat date dirname basename wc sort rm; do
+  for t in env bash sed grep awk cut tr head tail cat dirname basename wc sort rm; do
     ln -s "$(command -v "$t")" "$bin/$t"
   done
   cat > "$bin/sketchybar" <<'S'
 #!/bin/sh
+echo CALL >> "$SB_LOG"
 for a in "$@"; do printf '%s\n' "$a" >> "$SB_LOG"; done
 S
   chmod +x "$bin/sketchybar"
   stub() { # name, body
     printf '#!/bin/sh\n%s\n' "$2" > "$bin/$1"; chmod +x "$bin/$1"
   }
+  stub date 'if [ "$1" = +%s ] && [ -n "$SAMPLE_TIME" ]; then echo "$SAMPLE_TIME"; else exec /bin/date "$@"; fi'
   case "$mode" in
     fail)
       for t in aerospace pmset networksetup ipconfig osascript nowplaying-cli gh ps sysctl vm_stat df route netstat; do
@@ -58,11 +61,17 @@ S
       stub nowplaying-cli 'echo null; echo null'
       stub gh 'case "$1" in auth) exit 0;; esac; echo 0' ;;
     data)
-      stub aerospace 'case "$*" in *"--workspace 2"*) echo Ghostty; echo Safari;; *"--workspace 3"*) echo Mystery;; esac'
+      stub aerospace 'echo "$*" >> "$SB_LOG.aero"
+        case "$*" in
+          "list-workspaces --focused") echo 5 ;;
+          "list-windows --all --format %{workspace}%{tab}%{app-name}")
+            printf "2\\tGhostty\\n2\\tSafari\\n3\\tMystery\\nS\\tFinder\\nS\\tFinder\\n4\\tSlack\\n4\\tMail\\n4\\tCode\\n4\\tSafari\\n";;
+          *) exit 1 ;;
+        esac'
       stub pmset 'printf "%s\n" "Now drawing from '"'"'Battery Power'"'"'" " -InternalBattery-0 (id=1)	15%; discharging; 1:00 remaining"'
       stub ipconfig 'echo "    SSID : HomeNet"'
       stub networksetup 'echo "Current Wi-Fi Network: HomeNet"'
-      stub osascript 'case "$*" in *muted*) echo false;; *) echo 42;; esac'
+      stub osascript 'echo "42, false"'
       stub nowplaying-cli 'echo "A Very Long Song Title That Goes On And On Forever"; echo "Some Artist"'
       stub gh 'case "$1" in auth) exit 0;; esac; echo 7'
       stub sysctl 'case "$*" in *hw.ncpu*) echo 10;; *hw.memsize*) echo 17179869184;; esac'
@@ -112,7 +121,7 @@ CASE=media-null;    run nodata media;  has "drawing=off"
 CASE=media-missing; run missing media; has "drawing=off"
 CASE=media-fail;    run fail media;    has "drawing=off"
 CASE=media-data;    run data media
-has "drawing=on"; has "Some Artist - "; has "label.color=0xff000008"
+has "drawing=on"; has "Some Artist - "; has "label.color=0xff00000e"
 # truncated to 40 chars max
 lbl="$(grep -m1 '^label=' "$log")"; lbl="${lbl#label=}"
 [ "${#lbl}" -gt 0 ] && [ "${#lbl}" -le 40 ] || fail "media label not 1..40 chars: '$lbl'"
@@ -131,28 +140,31 @@ CASE=clock; run data clock; has "label="
 CASE=front_app; run data front_app INFO="Safari" SENDER=front_app_switched; has "Safari"
 
 # 6. Workspaces: focused gets IRIS, others OVERLAY; empty unfocused hidden.
-CASE=ws-focused;   run data workspaces NAME=workspace.2 FOCUSED_WORKSPACE=2
-has "background.color=0xff00000c"; hasnt "background.color=0xff000003"; has "drawing=on"
-CASE=ws-unfocused; run data workspaces NAME=workspace.2 FOCUSED_WORKSPACE=5
-has "background.color=0xff000003"; hasnt "background.color=0xff00000c"; has "drawing=on"
-CASE=ws-icons; has ":ghostty:"; has ":safari:"
-CASE=ws-unknown; run data workspaces NAME=workspace.3 FOCUSED_WORKSPACE=5; has ":default:"
-CASE=ws-empty-hidden; run data workspaces NAME=workspace.7 FOCUSED_WORKSPACE=5; has "drawing=off"
-CASE=ws-empty-focused; run data workspaces NAME=workspace.7 FOCUSED_WORKSPACE=7
-has "drawing=on"; has "background.color=0xff00000c"
-
-CASE=ws-count-tag-utf8
-# bash 3.2 in a UTF-8 locale reads "$sid·" as one variable name, leaving a malformed byte.
-run data workspaces NAME=workspace.2 FOCUSED_WORKSPACE=2 LC_ALL=en_US.UTF-8
-has "icon=2·2"
+CASE=ws-batch
+rm -f "$tmp/log.data.workspaces.aero"
+run data workspaces FOCUSED_WORKSPACE=2 LC_ALL=en_US.UTF-8
+[ "$(grep -c '^CALL$' "$log")" = 1 ] || fail 'expected one bar update'
+[ "$(wc -l < "$log.aero")" -eq 1 ] || fail 'expected one window query'
+[ "$(grep -c '^--set$' "$log")" = 11 ] || fail 'expected all workspace updates'
+item() { awk -v item="workspace.$1" '$0=="--set" {getline; show=($0==item); next} show' "$log"; }
+grep -q 'background.color=0xff00000c' <<< "$(item 2)"
+grep -q 'icon.color=0xff00000d' <<< "$(item 2)"
+grep -q 'label.color=0xff00000d' <<< "$(item 2)"
+grep -q 'icon=2·2' <<< "$(item 2)"
+grep -q 'label=:ghostty::safari:' <<< "$(item 2)"
+grep -q 'background.color=0xff000003' <<< "$(item 3)"
+grep -q ':default:' <<< "$(item 3)"
+grep -qx 'label=:finder:' <<< "$(item S)"
+grep -q 'icon=S·2' <<< "$(item S)"
+grep -q 'icon=4·4' <<< "$(item 4)"
+grep -Eq '^label=(:[a-z]+:){3}$' <<< "$(item 4)"
+grep -q 'drawing=off' <<< "$(item 7)"
 CASE=ws-sender-fallback
-cp "$tmp/bin.data/aerospace" "$tmp/aerospace.orig"
-printf '#!/bin/sh\ncase "$*" in *"--focused"*) echo 5;; *"--workspace 2"*) echo Ghostty;; esac\n' > "$tmp/bin.data/aerospace"
-run data workspaces NAME=workspace.5 SENDER=front_app_switched
-has "background.color=0xff00000c"
-run data workspaces NAME=workspace.2 SENDER=space_windows_change
-has "background.color=0xff000003"; hasnt "background.color=0xff00000c"
-cp "$tmp/aerospace.orig" "$tmp/bin.data/aerospace"
+rm -f "$log.aero"
+run data workspaces SENDER=front_app_switched
+grep -q 'drawing=on' <<< "$(item 5)"
+grep -q 'background.color=0xff00000c' <<< "$(item 5)"
+[ "$(wc -l < "$log.aero")" -eq 2 ] || fail 'expected one focus and one window query'
 for ev in aerospace_workspace_change front_app_switched space_windows_change; do
   grep -qE -- "--subscribe .*$ev" "$sb/items/workspaces.sh" || fail "workspaces item not subscribed to $ev"
 done
@@ -173,13 +185,12 @@ grep -q 'aero_gap outer.left' "$sb/sketchybarrc" || fail "bar margin not derived
 
 # 6c. Vitals popup rows and clock hover events.
 rm -f "$sdir/net.sample"
-CASE=vitals-data; run data vitals NETBYTES=1000000
+CASE=vitals-data; run data vitals NETBYTES=1000000 SAMPLE_TIME=1000
 has "vitals.cpu"; has "CPU  20%"; has "MEM  57%"; has "DSK  91%"
 has "icon.color=0xff000007"        # 91% disk is love
 has "icon.color=0xff00000b"        # 20% cpu is foam
 has "NET  ↓–  ↑–"                  # first sample has no baseline
-printf '%s 1000000 500000\n' "$(( $(date +%s) - 2 ))" > "$sdir/net.sample"
-CASE=vitals-net-rate; run data vitals NETBYTES=1409600; has "NET  ↓200K  ↑100K"
+CASE=vitals-net-rate; run data vitals NETBYTES=1409600 SAMPLE_TIME=1002; has "NET  ↓200K  ↑100K"
 for m in missing fail nodata; do
   CASE="vitals-$m"; run "$m" vitals
   for r in cpu mem disk net; do has "vitals.$r"; done
@@ -249,7 +260,7 @@ for p in workspaces front_app clock battery wifi volume media github theme cheat
 done
 # Behavioral: a command living only in the extra PATH dir is found.
 extra="$tmp/extra"; mkdir -p "$extra"
-printf '#!/bin/sh\necho Ghostty\n' > "$extra/aerospace"; chmod +x "$extra/aerospace"
+printf '#!/bin/sh\nprintf \"4\\tGhostty\\n\"\n' > "$extra/aerospace"; chmod +x "$extra/aerospace"
 CASE=path-extra; log="$tmp/log.path"; : > "$log"
 env -i HOME="$HOME" PATH="$tmp/bin.missing" SB_LOG="$log" SKETCHYBAR_EXTRA_PATH="$extra" \
   NAME=workspace.4 FOCUSED_WORKSPACE=1 bash "$plugins/workspaces.sh" || fail "path-extra exit"

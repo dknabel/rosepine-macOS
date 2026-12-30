@@ -28,6 +28,6 @@ done
 
 grep -qxF 'theme = light:Rose Pine Dawn Legible,dark:Rose Pine' "$ghostty" || fail "ghostty theme line"
 
-grep -qF 'STARSHIP_CONFIG="$HOME/.local/state/rose-pine/starship.toml"' "$zshf" || fail "STARSHIP_CONFIG not set"
+grep -qF 'STARSHIP_CONFIG="$_rosepine_state/starship.toml"' "$zshf" || fail "STARSHIP_CONFIG not set"
 if command -v zsh >/dev/null 2>&1; then zsh -n "$zshf" || fail "zsh -n"; fi
 echo "test_configs ok"

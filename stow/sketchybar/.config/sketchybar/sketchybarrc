@@ -20,26 +20,45 @@ fi
 # Record the mode this load rendered; plugins/theme.sh reloads when it drifts.
 cat "$HOME/.local/state/rose-pine/mode" > "$HOME/.local/state/rose-pine/bar.mode" 2>/dev/null || true
 
+RP_MARK_TEXT="${RP_MARK_TEXT:-$RP_GOLD}"
+RP_DIM_TEXT="${RP_DIM_TEXT:-$RP_SUBTLE}"
 FONT="Hack Nerd Font"
+# shellcheck disable=SC2034 # used by items/workspaces.sh
 APP_FONT="sketchybar-app-font"
 
-# Bar geometry follows the AeroSpace gaps so windows and bar share one rhythm: the
-# bar's side margin is gaps.outer.left, and its bottom edge sits gaps.inner.vertical
-# above the windows (the notch reserves NOTCH px; the bar starts at BAR_Y).
+# AeroSpace reserves less on the built-in screen because of the notch.
+# A scalar outer.top applies to every display. For per-monitor gaps read
+# the built-in override and the final (unmatched display) default.
 AERO_CFG="${AEROSPACE_CONFIG:-$HOME/.config/aerospace/aerospace.toml}"
-aero_gap() { # aero_gap <key> <fallback>: read "<key> = N" from [gaps] (dotted keys like outer.left)
+aero_gap() {
   local v
-  v="$(awk -v k="$1" '/^\[/ { in_gaps = ($0 == "[gaps]"); next } in_gaps && $1 == k { print $3; exit }' "$AERO_CFG" 2>/dev/null)"
+  v="$(awk -v k="$1" -v which="${3:-default}" '
+    /^\[/ {gaps = ($0 == "[gaps]"); next}
+    gaps && $1 == k {
+      sub(/#.*/, "")
+      if ($3 != "[{") {print $3; exit}
+      if (which == "builtin" && match($0, /"built-in" *= *[0-9]+/)) {
+        v=substr($0,RSTART,RLENGTH); gsub(/[^0-9]/,"",v); print v
+      } else {gsub(/\]/,""); print $NF}
+      exit
+    }' "$AERO_CFG" 2>/dev/null)"
   case "$v" in ''|*[!0-9]*) echo "$2" ;; *) echo "$v" ;; esac
 }
-NOTCH=32; BAR_Y=6
+BAR_Y=6
 MARGIN="$(aero_gap outer.left 10)"
-TOP="$(aero_gap outer.top 20)"
+TOP="$(aero_gap outer.top 52)"
+BUILTIN="$(aero_gap outer.top 20 builtin)"
 INNER="$(aero_gap inner.vertical 10)"
-BAR_H=$((NOTCH + TOP - INNER - BAR_Y))
+BAR_H=$((TOP - INNER - BAR_Y))
+NOTCH_H=$((32 + BUILTIN - INNER - BAR_Y))
 [ "$BAR_H" -ge 20 ] || BAR_H=36
+[ "$NOTCH_H" -ge 20 ] || NOTCH_H=36
+WIDE="$(sketchybar --query displays 2>/dev/null | jq -r '
+  if length == 0 then "all" else
+    [.[] | select(.frame.w >= 1440) | .["arrangement-id"]] | join(",")
+  end' 2>/dev/null)" || WIDE=all
 
-sketchybar --bar position=top height="$BAR_H" y_offset="$BAR_Y" margin="$MARGIN" corner_radius=12 \
+sketchybar --bar position=top display=all height="$BAR_H" notch_display_height="$NOTCH_H" y_offset="$BAR_Y" margin="$MARGIN" corner_radius=12 \
   padding_left=10 padding_right=10 color="$RP_SURFACE" border_width=2 \
   border_color="$RP_OVERLAY" blur_radius=20
 
@@ -55,6 +74,8 @@ sketchybar --add event aerospace_workspace_change
 # media); the first right-side item added sits at the screen
 # edge, so the right side reads (edge inward) clock, battery, wifi, volume.
 for name in workspaces front_app media clock battery wifi volume github theme cheatsheet; do
+  case "$name" in media|github) [ -n "$WIDE" ] || continue ;; esac
+  # shellcheck disable=SC1090
   [ -f "$CONFIG_DIR/items/$name.sh" ] && . "$CONFIG_DIR/items/$name.sh"
 done
 

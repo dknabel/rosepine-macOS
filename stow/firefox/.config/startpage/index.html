@@ -11,6 +11,7 @@
     --base: #191724; --surface: #1f1d2e; --overlay: #26233a; --muted: #6e6a86;
     --subtle: #908caa; --text: #e0def4; --love: #eb6f92; --gold: #f6c177;
     --rose: #ebbcba; --pine: #31748f; --foam: #9ccfd8; --iris: #c4a7e7;
+    --dim-text: #908caa; --mark-text: #f6c177;
     color-scheme: dark;
   }
   * { box-sizing: border-box; margin: 0; }
@@ -21,15 +22,15 @@
     font: 16px/1.5 "Hack Nerd Font", "Hack Nerd Font Mono", Hack, ui-monospace, Menlo, monospace;
     transition: background .6s, color .6s;
   }
-  #clock { font-size: clamp(56px, 12vw, 112px); font-weight: 700; color: var(--rose); line-height: 1; }
-  #greeting { margin-top: 12px; color: var(--subtle); }
+  #clock { font-size: clamp(56px, 12vw, 112px); font-weight: 700; color: var(--mark-text); line-height: 1; }
+  #greeting { margin-top: 12px; color: var(--dim-text); }
   form { width: min(560px, 100%); }
   input {
     width: 100%; padding: 14px 18px; font: inherit; color: var(--text);
     background: var(--surface); border: 2px solid var(--overlay); border-radius: 12px; outline: none;
     transition: border-color .2s;
   }
-  input::placeholder { color: var(--muted); }
+  input::placeholder { opacity: 1; color: var(--dim-text); }
   input:focus { border-color: var(--iris); }
   nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 640px; }
   nav a {
@@ -37,12 +38,15 @@
     background: var(--surface); border: 2px solid var(--overlay); border-radius: 10px;
     transition: border-color .2s, color .2s;
   }
-  nav a:hover, nav a:focus-visible { border-color: var(--c); color: var(--c); outline: none; }
+  nav a:hover, nav a:focus-visible { border-color: var(--c); color: var(--text); outline: 2px solid var(--dim-text); }
   nav a:nth-child(5n+1) { --c: var(--love); }
   nav a:nth-child(5n+2) { --c: var(--gold); }
   nav a:nth-child(5n+3) { --c: var(--foam); }
   nav a:nth-child(5n+4) { --c: var(--iris); }
   nav a:nth-child(5n+5) { --c: var(--pine); }
+  @media (prefers-reduced-motion: reduce) {
+    body, input, nav a { transition: none; }
+  }
 </style>
 <link id="theme" rel="stylesheet" href="../../.local/state/rose-pine/startpage.css">
 </head>
@@ -64,10 +68,14 @@
     <a href="https://claude.ai">claude</a>
   </nav>
 <script>
+  const forced = new URLSearchParams(location.search).get('theme');
+  const link = document.getElementById('theme');
+  const path = link.getAttribute('href');
+  const fixed = forced === 'main' || forced === 'dawn';
+  if (fixed) link.href = path.replace('.css', '-' + forced + '.css');
   function tick() {
     var d = new Date(), h = d.getHours();
-    var link = document.getElementById('theme');
-    link.href = link.getAttribute('href').split('?')[0] + '?' + Date.now();
+    if (!fixed) link.href = path + '?' + Date.now();
     document.getElementById('clock').textContent =
       String(h).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
     document.getElementById('greeting').textContent =

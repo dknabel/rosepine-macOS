@@ -42,19 +42,18 @@ for name in "sp ace" "am&p" 'pi|pe' 'back\slash'; do
   install_launchd_agent
   pl="$HOME/Library/LaunchAgents/com.user.rosepine.plist"
   plutil -lint "$pl" >/dev/null || fail "lint failed for HOME '$name'"
-  cmd="$(plutil -extract ProgramArguments.2 raw "$pl")"
-  [ "$cmd" = "\"$HOME/.local/bin/rosepine-switch\" tick" ] || fail "command wrong for '$name': $cmd"
+  cmd="$(plutil -extract ProgramArguments.0 raw "$pl")"
+  [ "$cmd" = "$HOME/.local/bin/rosepine-switch" ] || fail "command wrong for '$name': $cmd"
   [ "$(plutil -extract StandardOutPath raw "$pl")" = "$HOME/.local/state/rose-pine/switch.log" ] || fail "logpath '$name'"
 done
 
-# launchctl bootstrap failure: warn, return 0 even under set -e, retry once.
+# launchctl bootstrap failure: fail installation, retry once.
 export HOME="$tmp/failhome"; mkdir -p "$HOME"
 bad="$tmp/badlaunchctl"
 printf '#!/bin/sh\necho "$@" >> "%s/badcalls"\n[ "$1" = bootstrap ] && exit 5\nexit 0\n' "$tmp" > "$bad"; chmod +x "$bad"
-err="$(LAUNCHCTL="$bad" LAUNCHD_RETRY_SLEEP=0 bash -ec "source '$root/bootstrap.sh'; install_launchd_agent; echo reached" 2>&1 >"$tmp/stdout")" || fail "function returned nonzero"
-grep -q reached "$tmp/stdout" || fail "later steps did not run"
-echo "$err" | grep -q 'warn: launchctl bootstrap failed' || fail "no warning: $err"
-echo "$err" | grep -q 'launchctl bootstrap gui/' || fail "no retry command"
+if err="$(LAUNCHCTL="$bad" LAUNCHD_RETRY_SLEEP=0 bash -ec "source '$root/bootstrap.sh'; install_launchd_agent" 2>&1 >"$tmp/stdout")" ; then fail "missing schedule reported success"; fi
+grep -q 'error: launchctl bootstrap failed' <<< "$err" || fail "no warning: $err"
+grep -q 'launchctl bootstrap gui/' <<< "$err" || fail "no retry command"
 [ "$(grep -c '^bootstrap ' "$tmp/badcalls")" = 2 ] || fail "expected one retry"
 echo "ok test_bootstrap failure/escaping"
 
@@ -71,8 +70,8 @@ parse_args --dark; [ "$VERSION" = dark ] || fail "--dark"
 parse_args --light; [ "$VERSION" = light ] || fail "--light"
 parse_args --auto; [ "$VERSION" = auto ] || fail "--auto"
 err="$(bash -c "source '$root/bootstrap.sh'; parse_args --nope" 2>&1)" && fail "unknown flag accepted"
-echo "$err" | grep -q 'unknown option' || fail "no unknown-option message: $err"
-"$root/bootstrap.sh" --help | grep -q -- '--dark' || fail "help text"
+grep -q 'unknown option' <<< "$err" || fail "no unknown-option message: $err"
+grep -q -- '--dark' <<< "$("$root/bootstrap.sh" --help)" || fail "help text"
 
 # Fixed-mode installs remove a leftover launchd agent.
 export HOME="$tmp/fixed"; mkdir -p "$HOME"
